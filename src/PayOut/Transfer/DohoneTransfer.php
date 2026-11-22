@@ -5,10 +5,20 @@ namespace Dohone\PayOut\Transfer;
 
 
 use Dohone\DohoneResponse;
-use Illuminate\Support\Facades\Http;
+use Dohone\Gateway\ApiExchange;
+use Dohone\Gateway\DohoneApiException;
+use Dohone\Gateway\Operator;
+use Dohone\Gateway\Reference;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
+/**
+ * Payout through the Dohone API Exchange (intent "cash_in", tutorial v1.1.12): the former /transfert endpoint is no
+ * longer served. The setters are unchanged; the former modes (5 = MTN, 6 = Orange, 3 = Express Union, 1 = Dohone)
+ * are translated to the new operator IDs.
+ */
 abstract class DohoneTransfer
 {
     private $amount;
@@ -23,6 +33,7 @@ abstract class DohoneTransfer
     private $receiverID;
     private $notifyUrl;
     private $hashCode;
+    private $description;
 
     /**
      * @return mixed
@@ -43,40 +54,139 @@ abstract class DohoneTransfer
         return $this;
     }
 
+    /**
+     * Send the payout.
+     *
+     * isSuccess() is true when Dohone took the request: ACCEPTED (the receiver has the money), PENDING (the
+     * notification will give the final status) or UNKNOWN (timeout, the request may have been processed).
+     * getMessage() ends with " / {acquirertrxref}" when Dohone gave a reference.
+     *
+     * @return DohoneResponse
+     */
     public function post()
     {
         $validator = Validator::make($this->getData(), $this->getRules());
         if ($validator->fails()) {
-            return $this->reply(!$validator->fails(), 'Please set all required values listed in errors logs', $validator->errors());
+            return $this->reply(false, 'Please set all required values listed in errors logs', $validator->errors());
         }
 
-        $response = Http::timeout(100)->get(config('dohone.payOutUrl', "https://www.my-dohone.com/dohone/transfert"), $this->getData());
-        $body = mb_convert_encoding($response->body(), 'UTF-8', 'auto');
-        if ($response->successful()) {
-            return $this->reply(str_contains($body, 'OK'), $body);
+        $api = new ApiExchange();
+        if (!$api->hasCredentials()) {
+            return $this->reply(false, 'Dohone API Exchange credentials are missing: set DOHONE_API_USERNAME and DOHONE_API_PASSWORD');
         }
 
-        return $this->reply(false, $body);
+        try {
+            $response = $api->send($this->getData());
+        } catch (ConnectionException $exception) {
+            if (self::isTimeout($exception)) {
+                // Sent but unanswered: Dohone may have paid, only the notification can settle it
+                return $this->reply(true, DohoneResponse::STATE_UNKNOWN . ' : ' . $exception->getMessage(), null, false, null, DohoneResponse::STATE_UNKNOWN);
+            }
+            return $this->reply(false, $exception->getMessage());
+        } catch (DohoneApiException $exception) {
+            return $this->reply(false, $exception->getMessage());
+        }
+
+        return $this->parse($response);
     }
 
     /**
-     * @return mixed
+     * cash_in answer: state ACCEPTED | PENDING | REJECTED, acquirertrxref, tomembertrxref, error, error_description.
+     * HTTP 200 success, 400 rejected, 403 service not allowed.
+     */
+    protected function parse(Response $response): DohoneResponse
+    {
+        $json = $response->json();
+        $json = is_array($json) ? $json : [];
+        $state = strtoupper(trim((string)($json['state'] ?? '')));
+        $reference = isset($json['acquirertrxref']) && is_scalar($json['acquirertrxref']) ? (string)$json['acquirertrxref'] : null;
+        $operatorReference = isset($json['tomembertrxref']) && is_scalar($json['tomembertrxref']) ? (string)$json['tomembertrxref'] : null;
+        $error = $json['error_description'] ?? $json['error'] ?? null;
+
+        if ($state === '' && $response->successful() && empty($json['error']) && $reference !== null) {
+            // No state but a reference and no error: not settled yet
+            $state = DohoneResponse::STATE_PENDING;
+        }
+
+        $accepted = $response->successful() && in_array($state, [DohoneResponse::STATE_ACCEPTED, DohoneResponse::STATE_PENDING], true);
+        if (!$accepted) {
+            $message = is_scalar($error) && (string)$error !== '' ? (string)$error : $this->bodyText($response);
+            return $this->reply(false, $message, null, false, null, $state === '' ? DohoneResponse::STATE_REJECTED : $state, $reference, $operatorReference, $json);
+        }
+
+        $message = $state;
+        if (!empty($json['message']) && is_scalar($json['message'])) {
+            $message .= ' : ' . $json['message'];
+        }
+        if ($reference !== null) {
+            $message .= ' / ' . $reference;
+        }
+
+        return $this->reply(true, $message, null, false, null, $state, $reference, $operatorReference, $json);
+    }
+
+    /**
+     * The cash_in payment object sent to /payment/send
+     *
+     * @return array
      */
     public function getData()
     {
-        return [
-            'account' => $this->getPayerPhoneAccount(),
-            'destination' => $this->getReceiverAccount(),
-            'mode' => $this->getMethod(),
-            'amount' => $this->getAmount(),
-            'transID' => $this->getTransactionID(),
-            'devise' => $this->getCurrency(),
-            'nameDest' => $this->sanitize_string($this->getReceiverName()),
-            'ville' => $this->sanitize_string($this->getReceiverCity()),
-            'pays' => $this->sanitize_string($this->getReceiverCountry()),
-            'hash' => md5($this->getPayerPhoneAccount() . $this->getMethod() . $this->getAmount() . $this->getCurrency() . $this->getTransactionID() . $this->getHashCode()),
+        $data = [
+            'intent' => 'cash_in',
+            'createtime' => (int)round(microtime(true) * 1000),
+            'amount' => $this->normalizedAmount(),
+            'currency' => $this->getCurrency(),
+            'walletdestination' => $this->getReceiverAccount() === null ? null : preg_replace('/[\s+]/', '', (string)$this->getReceiverAccount()),
+            'tomember' => Operator::forPayout($this->getMethod()),
+            'issuertrxref' => $this->getTransactionID() === null ? null : Reference::encode($this->getTransactionID()),
             'notifyUrl' => $this->getNotifyUrl(),
+            'description' => $this->getDescription() === null ? null : Str::limit($this->sanitize_string((string)$this->getDescription()), 250, ''),
+            'receivercustomerdata' => $this->receiverCustomerData(),
         ];
+
+        return array_filter($data, function ($value) {
+            return $value !== null && $value !== '';
+        });
+    }
+
+    /**
+     * Receiver's first and last name: the first word, then the rest of the name
+     */
+    protected function receiverCustomerData(): ?array
+    {
+        $name = $this->getReceiverName() === null ? '' : $this->sanitize_string((string)$this->getReceiverName());
+        if ($name === '') {
+            return null;
+        }
+
+        $parts = explode(' ', $name, 2);
+        return [
+            'firstname' => $parts[0],
+            'secondname' => $parts[1] ?? '',
+        ];
+    }
+
+    private function normalizedAmount()
+    {
+        $amount = $this->getAmount();
+        if (is_numeric($amount) && (float)$amount == (int)$amount) {
+            return (int)$amount;
+        }
+
+        return $amount;
+    }
+
+    private function bodyText(Response $response): string
+    {
+        $body = mb_convert_encoding($response->body(), 'UTF-8', 'UTF-8');
+        return $body === '' ? 'Dohone answered HTTP ' . $response->status() : $body;
+    }
+
+    private static function isTimeout(ConnectionException $exception): bool
+    {
+        $message = $exception->getMessage();
+        return Str::contains($message, ['cURL error 28', 'timed out', 'Operation timed out']);
     }
 
     public function sanitize_string(string $value): string
@@ -101,6 +211,7 @@ abstract class DohoneTransfer
 
     /**
      * @return mixed
+     * @deprecated The API Exchange pays from the account of the authenticated user (DOHONE_API_USERNAME)
      */
     public function getPayerPhoneAccount()
     {
@@ -111,6 +222,7 @@ abstract class DohoneTransfer
      * @param mixed $payerPhoneAccount
      *
      * @return DohoneTransfer
+     * @deprecated The API Exchange pays from the account of the authenticated user (DOHONE_API_USERNAME)
      */
     public function setPayerPhoneAccount($payerPhoneAccount)
     {
@@ -127,6 +239,8 @@ abstract class DohoneTransfer
     }
 
     /**
+     * Phone number (with the country code, ex: 237699442200), wallet or IBAN of the receiver
+     *
      * @param mixed $receiverAccount
      *
      * @return DohoneTransfer
@@ -146,6 +260,9 @@ abstract class DohoneTransfer
     }
 
     /**
+     * Operator: a former mode (DohonePayOut::MTN = 5, DohonePayOut::ORANGE = 6, ...) or an API Exchange operator ID
+     * (Dohone\Gateway\Operator::MTN, "orange", "101", ...)
+     *
      * @param mixed $method
      *
      * @return DohoneTransfer
@@ -165,6 +282,8 @@ abstract class DohoneTransfer
     }
 
     /**
+     * Amount in XAF, without decimals
+     *
      * @param mixed $amount
      *
      * @return DohoneTransfer
@@ -215,6 +334,7 @@ abstract class DohoneTransfer
 
     /**
      * @return mixed
+     * @deprecated Not sent by the API Exchange
      */
     public function getReceiverCity()
     {
@@ -225,6 +345,7 @@ abstract class DohoneTransfer
      * @param mixed $receiverCity
      *
      * @return DohoneTransfer
+     * @deprecated Not sent by the API Exchange
      */
     public function setReceiverCity($receiverCity)
     {
@@ -234,6 +355,7 @@ abstract class DohoneTransfer
 
     /**
      * @return mixed
+     * @deprecated Not sent by the API Exchange
      */
     public function getReceiverCountry()
     {
@@ -244,6 +366,7 @@ abstract class DohoneTransfer
      * @param mixed $receiverCountry
      *
      * @return DohoneTransfer
+     * @deprecated Not sent by the API Exchange
      */
     public function setReceiverCountry($receiverCountry)
     {
@@ -260,6 +383,9 @@ abstract class DohoneTransfer
     }
 
     /**
+     * Your unique reference (issuertrxref, 30 characters at most). A UUID is encoded on 28 characters
+     * (Dohone\Gateway\Reference), decode the transID of the notification with Dohone\Gateway\Notification::payOutTransactionId().
+     *
      * @param mixed $transactionID
      *
      * @return DohoneTransfer
@@ -271,6 +397,27 @@ abstract class DohoneTransfer
     }
 
     /**
+     * @return mixed
+     */
+    public function getDescription()
+    {
+        return $this->description;
+    }
+
+    /**
+     * @param mixed $description
+     *
+     * @return DohoneTransfer
+     */
+    public function setDescription($description)
+    {
+        $this->description = $description;
+        return $this;
+    }
+
+    /**
+     * Hashing code of the account, used to check the notifications (Dohone\Gateway\Notification)
+     *
      * @return mixed
      */
     public function getHashCode()
@@ -298,6 +445,8 @@ abstract class DohoneTransfer
     }
 
     /**
+     * URL called by Dohone (GET) with the final status of the payout (SUCCESS or CANCELED)
+     *
      * @param mixed $notifyUrl
      *
      * @return DohoneTransfer
@@ -311,16 +460,12 @@ abstract class DohoneTransfer
     protected function getRules()
     {
         return array_merge($this->validatorRules(), [
-            'account' => ['required'],
-            'destination' => ['required', 'string'],
-            'mode' => ['required'],
-            'amount' => ['required'],
-            'transID' => ['required'],
-            'devise' => ['required', 'string'],
-            'nameDest' => ['required', 'string'],
-            'ville' => ['required', 'string'],
-            'pays' => ['required', 'string'],
-            'hash' => ['required', 'string'],
+            'walletdestination' => ['required', 'string', 'max:35'],
+            'tomember' => ['required', 'string', 'max:20'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'issuertrxref' => ['required', 'string', 'max:' . Reference::MAX_LENGTH],
+            'currency' => ['required', 'string'],
+            'receivercustomerdata.firstname' => ['required', 'string'],
             'notifyUrl' => ['required', 'url'],
         ]);
     }
@@ -328,17 +473,11 @@ abstract class DohoneTransfer
     protected abstract function validatorRules();
 
     /**
-     * @param      $success
-     * @param      $message
-     * @param      $errors
-     * @param bool $codeRequired
-     * @param null $redirectUrl
-     *
      * @return DohoneResponse
      */
-    protected function reply($success, $message, $errors = null, $codeRequired = false, $redirectUrl = null)
+    protected function reply($success, $message, $errors = null, $codeRequired = false, $redirectUrl = null, $state = null, $reference = null, $operatorReference = null, $body = null)
     {
-        return new DohoneResponse($success, $message, $errors, $codeRequired, $redirectUrl);
+        return new DohoneResponse($success, $message, $errors, $codeRequired, $redirectUrl, $state, $reference, $operatorReference, $body);
     }
 
 }

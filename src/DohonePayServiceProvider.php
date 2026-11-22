@@ -2,7 +2,7 @@
 
 
 namespace Dohone;
-use Dohone\Facades\DohonePayOut;
+use Dohone\PayOut\DohonePayOut;
 use Dohone\PayIn\DohonePayIn;
 use Illuminate\Support\ServiceProvider;
 

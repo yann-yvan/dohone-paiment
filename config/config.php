@@ -36,8 +36,28 @@ return [
     'numberNotifs' => 5,
     'payInUrl' => env("DOHONE_SANDBOX",false) ? 'https://www.my-dohone.com/dohone-sandbox/pay' : 'https://www.my-dohone.com/dohone/pay',
 
-    'payOutHashCode' => 'XXXXXXXX',
+    /*
+     * Hashing code of the Dohone account (profile page): one code per account, it checks the pay-in and payout
+     * notifications (Dohone\Gateway\Notification). A published config that sets it keeps working.
+     */
+    'payOutHashCode' => env('DOHONE_MERCHANT_HASH', 'XXXXXXXX'),
     'payOutPhoneAccount' => 'XXXXXXXX',
     'payOutNotifyPage' => env('APP_URL', "http://localhost"),
-    'payOutUrl' => env("DOHONE_SANDBOX",false) ? 'https://www.my-dohone.com/dohone-sandbox/transfertDOHONE' : 'https://www.my-dohone.com/dohone/transfert',
+    'payOutUrl' => env("DOHONE_SANDBOX",false) ? 'https://www.my-dohone.com/dohone-sandbox/transfert' : 'https://www.my-dohone.com/dohone/transfert',
+
+    /*
+    |--------------------------------------------------------------------------
+    | API EXCHANGE (tutorial v1.1.12) : payout (cash_in)
+    |--------------------------------------------------------------------------
+    |
+    | OAuth2 with the login and password of the Dohone account. The
+    | notifications are checked with payOutHashCode (hashing code of the account).
+    |
+    */
+    'apiUrl' => env('DOHONE_API_URL', env("DOHONE_SANDBOX", false) ? 'https://www.my-dohone.com/dohone-sandbox/api-exchange/sandbox' : 'https://www.my-dohone.com/dohone/api-exchange/live'),
+    'apiUsername' => env('DOHONE_API_USERNAME'),
+    'apiPassword' => env('DOHONE_API_PASSWORD'),
+    'apiClientId' => env('DOHONE_API_CLIENT_ID', 'restapp'),
+    'apiClientSecret' => env('DOHONE_API_CLIENT_SECRET', 'restapp'),
+    'apiTimeout' => env('DOHONE_API_TIMEOUT', 100),
 ];

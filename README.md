@@ -151,27 +151,70 @@ $response = DohonePayIn::verify()
     }
 ```
 
-# PAYOUT API
+# PAYOUT API (API Exchange, tutorial v1.1.12)
+
+Since 1.1.0 the payout uses the Dohone **API Exchange** (`intent: cash_in`), the former `/transfert` endpoint is no
+longer served. The calls below are unchanged; the package translates them.
+
+### Configuration
+
+```dotenv
+# Login and password of the Dohone account (the ones of the Dohone web site)
+DOHONE_API_USERNAME=
+DOHONE_API_PASSWORD=
+# Hashing code of the account (profile page) = config 'payOutHashCode', checks the notifications.
+# Not needed when your published config/dohone.php already sets payOutHashCode.
+DOHONE_MERCHANT_HASH=
+# Optional
+DOHONE_API_URL=          # default: sandbox or live API Exchange according to DOHONE_SANDBOX
+DOHONE_API_TIMEOUT=100
+```
+
+The access token is cached (Laravel cache) for its validity.
 
 ### 1. Make payout to mobile phone
 
 ```php
+use Dohone\Gateway\Operator;
+
 $response = DohonePayOut::mobile()
-        ->setAmount("amount to send")
-        ->setMethod(6)
-        ->setReceiverAccount('receiver phone number with country country code ex:237XXXXXX')
-        ->setReceiverCity("city")
-        ->setReceiverCountry("country name")
-        ->setReceiverName("receiver name")
+        ->setAmount(10000)                       // XAF, no decimals
+        ->setMethod(Operator::ORANGE)            // or the former DohonePayOut::ORANGE (6) / DohonePayOut::MTN (5)
+        ->setReceiverAccount('237699442200')
+        ->setReceiverName("Firstname Lastname")
+        ->setTransactionID($yourUniqueReference) // 30 characters at most, a UUID is encoded on 28
+        ->setNotifyUrl('https://your.site/dohone/payout')
+        ->setDescription('Withdrawal')
         ->post();
-    if ($response->isSuccess()) {
-    //success code goes here
-        echo $response->getMessage();
-    } else {
-    //error code goes here
-        echo $response->getMessage();
-    }
+
+if ($response->isAccepted()) {
+    // the receiver has the money, Dohone reference: $response->getReference()
+} elseif ($response->isPending()) {
+    // PENDING (or UNKNOWN after a timeout): wait for the notification
+} else {
+    // refused: $response->getMessage(), $response->getErrors()
+}
 ```
+
+`isSuccess()` is true for `ACCEPTED`, `PENDING` and `UNKNOWN` (Dohone took the request), and `getMessage()` ends with
+` / {reference}`.
+
+### 2. Payout notification
+
+Dohone calls the `notifyUrl` (GET) with `transID`, `amount`, `currency`, `refTrans`, `status` (`SUCCESS` or `CANCELED`),
+`destination`, `mode`, `Hash`...
+
+```php
+use Dohone\Gateway\Notification;
+
+if (!Notification::verifyPayOut($request->all())) {   // MD5(refTrans + transID + amount + hashing code)
+    abort(403);
+}
+$transactionId = Notification::payOutTransactionId($request->all()); // decoded back to your UUID
+$status = Notification::payOutStatus($request->all());               // SUCCESS | CANCELED
+```
+
+`Notification::verifyPayIn()` checks the pay-in notification (`MD5(idReqDoh + rI + rMt + hashing code)`).
 
 ## Response object method return by each
 
@@ -182,4 +225,8 @@ getMessage() |  Content a description of the response
 shouldVerifySMS() |  Return true if a SMS has been send to user for confirmation. Use this method to allow user to enter the code
 getPaymentUrl() |  This method return the link generate by ```DohonePayOut::payWithUI()```
 getErrors() |  Get all errors catch during execution such as data validation
+getState() |  Payout: `ACCEPTED`, `PENDING`, `REJECTED` or `UNKNOWN` (timeout)
+isAccepted() / isPending() |  Payout: money received / final status to come with the notification
+getReference() / getOperatorReference() |  Payout: Dohone reference (`acquirertrxref`) / operator reference
+getBody() |  Payout: decoded answer of Dohone
 
