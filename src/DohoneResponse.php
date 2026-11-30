@@ -7,7 +7,7 @@ namespace Dohone;
 class DohoneResponse
 {
     const STATE_ACCEPTED = 'ACCEPTED';
-    const STATE_PENDING = 'PENDING';
+    const STATE_PENDING  = 'PENDING';
     const STATE_REJECTED = 'REJECTED';
     /** The request may have reached Dohone but no answer came back (timeout): the notification will tell */
     const STATE_UNKNOWN = 'UNKNOWN';
@@ -37,15 +37,15 @@ class DohoneResponse
      */
     public function __construct($success, $message, $errors = null, $shouldVerify = false, $payment_url = null, $state = null, $reference = null, $operatorReference = null, $body = null)
     {
-        $this->success = $success;
-        $this->message = $message;
-        $this->shouldVerify = $shouldVerify;
-        $this->payment_url = $payment_url;
-        $this->errors = $errors;
-        $this->state = $state;
-        $this->reference = $reference;
+        $this->success           = $success;
+        $this->message           = $message;
+        $this->shouldVerify      = $shouldVerify;
+        $this->payment_url       = $payment_url;
+        $this->errors            = $errors;
+        $this->state             = $state;
+        $this->reference         = $reference;
         $this->operatorReference = $operatorReference;
-        $this->body = $body;
+        $this->body              = $body;
     }
 
     /**
