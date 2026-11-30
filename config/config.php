@@ -10,14 +10,14 @@ return [
       10=Dohone, 14= Visa via Wari,15=Wari card,16=VISA/MASTERCARD, 17=YUP.
      */
 
-    'merchantToken' => 'XXXXXXXX',
-    'currency' => 'XAF',
-    'projectName' => env('APP_NAME', "Dohone"),
-    'projectLogo' => 'assets/images/logo.png',
-    'endPage' => env('APP_URL', "http://localhost"),
+    'merchantToken'   => 'XXXXXXXX',
+    'currency'        => 'XAF',
+    'projectName'     => env('APP_NAME', "Dohone"),
+    'projectLogo'     => 'assets/images/logo.png',
+    'endPage'         => env('APP_URL', "http://localhost"),
     'payInNotifyPage' => env('APP_URL', "http://localhost"),
-    'cancelPage' => env('APP_URL', "http://localhost"),
-    'language' => 'fr',
+    'cancelPage'      => env('APP_URL', "http://localhost"),
+    'language'        => 'fr',
 
     /*
     |--------------------------------------------------------------------------
@@ -29,21 +29,20 @@ return [
     | 10=Dohone, 14= Visa via Wari,15=Wari card,16=VISA/MASTERCARD, 17=YUP.
     |
     */
-    'method' => '1, 2, 3, 10, 17',
+    'method'          => '1, 2, 3, 10, 17',
 
 
-
-    'numberNotifs' => 5,
-    'payInUrl' => env("DOHONE_SANDBOX",false) ? 'https://www.my-dohone.com/dohone-sandbox/pay' : 'https://www.my-dohone.com/dohone/pay',
+    'numberNotifs'       => 5,
+    'payInUrl'           => env("DOHONE_SANDBOX", false) ? 'https://www.my-dohone.com/dohone-sandbox/pay' : 'https://www.my-dohone.com/dohone/pay',
 
     /*
      * Hashing code of the Dohone account (profile page): one code per account, it checks the pay-in and payout
      * notifications (Dohone\Gateway\Notification). A published config that sets it keeps working.
      */
-    'payOutHashCode' => env('DOHONE_MERCHANT_HASH', 'XXXXXXXX'),
+    'payOutHashCode'     => env('DOHONE_MERCHANT_HASH', 'XXXXXXXX'),
     'payOutPhoneAccount' => 'XXXXXXXX',
-    'payOutNotifyPage' => env('APP_URL', "http://localhost"),
-    'payOutUrl' => env("DOHONE_SANDBOX",false) ? 'https://www.my-dohone.com/dohone-sandbox/transfert' : 'https://www.my-dohone.com/dohone/transfert',
+    'payOutNotifyPage'   => env('APP_URL', "http://localhost"),
+    'payOutUrl'          => env("DOHONE_SANDBOX", false) ? 'https://www.my-dohone.com/dohone-sandbox/transfert' : 'https://www.my-dohone.com/dohone/transfert',
 
     /*
     |--------------------------------------------------------------------------
@@ -54,10 +53,10 @@ return [
     | notifications are checked with payOutHashCode (hashing code of the account).
     |
     */
-    'apiUrl' => env('DOHONE_API_URL', env("DOHONE_SANDBOX", false) ? 'https://www.my-dohone.com/dohone-sandbox/api-exchange/sandbox' : 'https://www.my-dohone.com/dohone/api-exchange/live'),
-    'apiUsername' => env('DOHONE_API_USERNAME'),
-    'apiPassword' => env('DOHONE_API_PASSWORD'),
-    'apiClientId' => env('DOHONE_API_CLIENT_ID', 'restapp'),
-    'apiClientSecret' => env('DOHONE_API_CLIENT_SECRET', 'restapp'),
-    'apiTimeout' => env('DOHONE_API_TIMEOUT', 100),
+    'apiUrl'             => env('DOHONE_API_URL', env("DOHONE_SANDBOX", false) ? 'https://www.my-dohone.com/dohone-sandbox/api-exchange/sandbox' : 'https://www.my-dohone.com/dohone/api-exchange/live'),
+    'apiUsername'        => env('DOHONE_API_USERNAME'),
+    'apiPassword'        => env('DOHONE_API_PASSWORD'),
+    'apiClientId'        => env('DOHONE_API_CLIENT_ID', 'restapp'),
+    'apiClientSecret'    => env('DOHONE_API_CLIENT_SECRET', 'restapp'),
+    'apiTimeout'         => env('DOHONE_API_TIMEOUT', 100),
 ];
