@@ -46,7 +46,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | API EXCHANGE (tutorial v1.1.12) : payout (cash_in), web payment (bill_new)
+    | API EXCHANGE (tutorial v1.1.12) : payout (cash_in), pay-in (bill_new, request_to_pay)
     |--------------------------------------------------------------------------
     |
     | OAuth2 with the login and password of the Dohone account. The

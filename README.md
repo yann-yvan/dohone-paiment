@@ -148,6 +148,36 @@ $status->getBody()['bill'] ?? null;                     // billRef, dueAmount, s
 `DOHONE_API_MANAGER` (default `merchantmanager`) is `tpemanager` for a point of sale and `mobilemanager` for any other
 type of account.
 
+### 2 ter. Request to pay with the API Exchange (tutorial v1.1.12)
+
+The customer confirms on their phone, without leaving your site. It replaces `payWithAPI()` of the former API.
+
+```php
+$response = DohonePayIn::requestToPay()
+        ->setAmount(10000)
+        ->setCommandID($yourUniqueReference)
+        ->setClientPhone('237699442200')     // with the country code
+        ->setMethod(Operator::ORANGE)        // required
+        ->setNotifyPage('https://your.site/dohone/payin')
+        ->setOTPCode($code)                  // only if the operator asks for one
+        ->send();
+
+if ($response->isAccepted()) {
+    // the customer paid
+} elseif ($response->isPending()) {
+    // the customer has to confirm: wait for the notification, or ask
+    // DohonePayIn::paymentStatus($response->getReference()) every 15 seconds.
+    // getReference() is null when the answer was lost (UNKNOWN): only the notification will tell
+} else {
+    // refused: $response->getMessage(), $response->getErrors()
+}
+```
+
+`isSuccess()` is true for a request that was taken, paid or not. `setSynchronous()` waits for the customer (5 minutes at
+most): for a queued job, never for a web request.
+
+What the API Exchange no longer has: the SMS confirmation (`sms()`) and the quotation (`quotation()`).
+
 ### 3. Make Payment with API REST (You need authorization to use this method)
 
 ```php

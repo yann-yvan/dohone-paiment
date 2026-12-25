@@ -49,8 +49,8 @@ class DohoneResponse
     }
 
     /**
-     * For a payout: true when Dohone accepted the request (ACCEPTED, PENDING or UNKNOWN), use isAccepted() / isPending()
-     * to know whether the money already reached the receiver.
+     * For a payout or a request to pay: true when Dohone accepted the request (ACCEPTED, PENDING or UNKNOWN), use isAccepted() / isPending()
+     * to know whether the money already moved.
      *
      * @return mixed
      */
@@ -100,7 +100,7 @@ class DohoneResponse
     }
 
     /**
-     * The money reached the receiver (payout), or the customer paid (DohonePayIn::paymentStatus())
+     * The money reached the receiver (payout), or the customer paid (request to pay, DohonePayIn::paymentStatus())
      */
     public function isAccepted(): bool
     {

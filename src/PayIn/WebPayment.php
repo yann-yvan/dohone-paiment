@@ -8,7 +8,6 @@ use Dohone\DohoneResponse;
 use Dohone\Gateway\ApiExchange;
 use Dohone\Gateway\DohoneApiException;
 use Dohone\Gateway\Operator;
-use Dohone\Gateway\Reference;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Validator;
 
@@ -17,18 +16,11 @@ use Illuminate\Support\Facades\Validator;
  * customer is redirected to {apiUrl}/pay/{acquirertrxref}[/{operator}] where they pay. It replaces the form of
  * payWithUI(), no HTML page has to be rendered or stored.
  */
-class WebPayment
+class WebPayment extends ApiPayIn
 {
-    private $amount;
-    private $currency;
-    private $commandID;
-    private $description;
-    private $notifyPage;
     private $endPage;
     private $cancelPage;
     private $projectLogo;
-    private $clientPhone;
-    private $method;
 
     /**
      * Declare the invoice and get the payment link.
@@ -79,25 +71,9 @@ class WebPayment
         return $query === '' ? $url : $url . '?' . $query;
     }
 
-    /**
-     * The bill_new object sent to /payment/send
-     */
     public function getData(): array
     {
-        $data = [
-            'intent' => 'bill_new',
-            'createtime' => (int)round(microtime(true) * 1000),
-            'amount' => is_numeric($this->amount) && (float)$this->amount == (int)$this->amount ? (int)$this->amount : $this->amount,
-            'currency' => $this->currency ?: config('dohone.currency'),
-            'description' => $this->description === null ? null : mb_substr(mb_convert_encoding((string)$this->description, 'UTF-8', 'UTF-8'), 0, 255),
-            'issuertrxref' => $this->commandID === null ? null : Reference::encode($this->commandID),
-            'notifyUrl' => $this->notifyPage ?: config('dohone.payInNotifyPage'),
-            'logo' => $this->logo(),
-        ];
-
-        return array_filter($data, function ($value) {
-            return $value !== null && $value !== '';
-        });
+        return self::withoutEmpty(array_merge($this->commonData('bill_new'), ['logo' => $this->logo()]));
     }
 
     private function linkData(): array
@@ -106,7 +82,7 @@ class WebPayment
             'operator' => Operator::forPayIn($this->method),
             'cancelPage' => $this->cancelPage ?: config('dohone.cancelPage'),
             'endPage' => $this->endPage ?: config('dohone.endPage'),
-            'wallet' => preg_replace('/\D/', '', (string)$this->clientPhone),
+            'wallet' => $this->phoneDigits(),
         ];
     }
 
@@ -125,57 +101,12 @@ class WebPayment
 
     private function getRules(): array
     {
-        return [
-            'amount' => ['required', 'integer', 'min:1'],
-            'currency' => ['required', 'string'],
-            'issuertrxref' => ['required', 'string', 'max:' . Reference::MAX_LENGTH],
-            'notifyUrl' => ['required', 'url', 'max:255'],
+        return array_merge($this->commonRules(), [
             'logo' => ['nullable', 'url', 'max:255'],
-            // A name ("orange") or a Gimac / Canal 1 ID (100 and above): a former code without equivalent is refused
-            'operator' => ['nullable', 'regex:/^([a-z]+|\d{3,})$/'],
+            'operator' => ['nullable', $this->operatorRule()],
             'cancelPage' => ['nullable', 'url'],
             'endPage' => ['nullable', 'url'],
-        ];
-    }
-
-    /**
-     * Amount in XAF, without decimals
-     */
-    public function setAmount($amount): self
-    {
-        $this->amount = $amount;
-        return $this;
-    }
-
-    public function setCurrency($currency): self
-    {
-        $this->currency = $currency;
-        return $this;
-    }
-
-    /**
-     * Your unique reference (30 characters at most). A UUID is encoded on 28 characters: read it back from the
-     * notification with Dohone\Gateway\Notification::payInTransactionId().
-     */
-    public function setCommandID($commandID): self
-    {
-        $this->commandID = $commandID;
-        return $this;
-    }
-
-    public function setDescription($description): self
-    {
-        $this->description = $description;
-        return $this;
-    }
-
-    /**
-     * URL called by Dohone, server to server, when the payment succeeds
-     */
-    public function setNotifyPage($notifyPage): self
-    {
-        $this->notifyPage = $notifyPage;
-        return $this;
+        ]);
     }
 
     /**
@@ -196,25 +127,6 @@ class WebPayment
     public function setProjectLogo($projectLogo): self
     {
         $this->projectLogo = $projectLogo;
-        return $this;
-    }
-
-    /**
-     * Phone of the customer, pre-filled on the payment page
-     */
-    public function setClientPhone($clientPhone): self
-    {
-        $this->clientPhone = $clientPhone;
-        return $this;
-    }
-
-    /**
-     * Optional: the only operator to pay with (Dohone\Gateway\Operator, or a former DohonePayIn code).
-     * Without it the customer chooses on the page.
-     */
-    public function setMethod($method): self
-    {
-        $this->method = $method;
         return $this;
     }
 }

@@ -29,6 +29,14 @@ class  DohonePayIn
     }
 
     /**
+     * Payment request sent to the phone of the customer with the API Exchange, without any Dohone page.
+     */
+    public static function requestToPay(): RequestToPay
+    {
+        return new RequestToPay();
+    }
+
+    /**
      * Status of a payment made with the API Exchange, by its Dohone reference (DohoneResponse::getReference()).
      */
     public static function paymentStatus(string $reference): DohoneResponse
