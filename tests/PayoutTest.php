@@ -203,6 +203,35 @@ class PayoutTest extends TestCase
         $this->assertFalse($response->isPending());
     }
 
+    public function test_a_server_error_or_an_unreadable_answer_is_never_a_failure_because_the_money_may_have_left()
+    {
+        foreach ([[['error' => 'gateway'], 502], ['<html>', 200], [['state' => 'WHATEVER'], 200]] as [$body, $status]) {
+            Http::swap(new \Illuminate\Http\Client\Factory());
+            Http::fake([
+                'dohone.test/api-exchange/sandbox/oauth/token' => Http::response(self::TOKEN),
+                'dohone.test/api-exchange/sandbox/payment/send' => Http::response($body, $status),
+            ]);
+
+            $response = $this->payout()->post();
+
+            $this->assertTrue($response->isPending());
+            $this->assertFalse($response->isAccepted());
+            $this->assertSame(DohoneResponse::STATE_UNKNOWN, $response->getState());
+        }
+    }
+
+    public function test_a_connection_cut_after_the_request_is_unknown()
+    {
+        Http::fake([
+            'dohone.test/api-exchange/sandbox/oauth/token' => Http::response(self::TOKEN),
+            'dohone.test/api-exchange/sandbox/payment/send' => function () {
+                throw new ConnectionException('cURL error 52: Empty reply from server');
+            },
+        ]);
+
+        $this->assertSame(DohoneResponse::STATE_UNKNOWN, $this->payout()->post()->getState());
+    }
+
     public function test_a_connection_failure_is_a_failure()
     {
         Http::fake([

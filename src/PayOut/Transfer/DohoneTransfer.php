@@ -6,11 +6,8 @@ namespace Dohone\PayOut\Transfer;
 
 use Dohone\DohoneResponse;
 use Dohone\Gateway\ApiExchange;
-use Dohone\Gateway\DohoneApiException;
 use Dohone\Gateway\Operator;
 use Dohone\Gateway\Reference;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -58,7 +55,7 @@ abstract class DohoneTransfer
      * Send the payout.
      *
      * isSuccess() is true when Dohone took the request: ACCEPTED (the receiver has the money), PENDING (the
-     * notification will give the final status) or UNKNOWN (timeout, the request may have been processed).
+     * notification will give the final status) or UNKNOWN (timeout or server error, it may have been processed).
      * getMessage() ends with " / {acquirertrxref}" when Dohone gave a reference.
      *
      * @return DohoneResponse
@@ -75,19 +72,7 @@ abstract class DohoneTransfer
             return $this->reply(false, 'Dohone API Exchange credentials are missing: set DOHONE_API_USERNAME and DOHONE_API_PASSWORD');
         }
 
-        try {
-            $response = $api->send($this->getData());
-        } catch (ConnectionException $exception) {
-            if (self::isTimeout($exception)) {
-                // Sent but unanswered: Dohone may have paid, only the notification can settle it
-                return $this->reply(true, DohoneResponse::STATE_UNKNOWN . ' : ' . $exception->getMessage(), null, false, null, DohoneResponse::STATE_UNKNOWN);
-            }
-            return $this->reply(false, $exception->getMessage());
-        } catch (DohoneApiException $exception) {
-            return $this->reply(false, $exception->getMessage());
-        }
-
-        return $this->parse($response);
+        return $api->pay($this->getData());
     }
 
     /**
@@ -347,53 +332,6 @@ abstract class DohoneTransfer
     protected function reply($success, $message, $errors = null, $codeRequired = false, $redirectUrl = null, $state = null, $reference = null, $operatorReference = null, $body = null)
     {
         return new DohoneResponse($success, $message, $errors, $codeRequired, $redirectUrl, $state, $reference, $operatorReference, $body);
-    }
-
-    private static function isTimeout(ConnectionException $exception): bool
-    {
-        $message = $exception->getMessage();
-        return Str::contains($message, ['cURL error 28', 'timed out', 'Operation timed out']);
-    }
-
-    /**
-     * cash_in answer: state ACCEPTED | PENDING | REJECTED, acquirertrxref, tomembertrxref, error, error_description.
-     * HTTP 200 success, 400 rejected, 403 service not allowed.
-     */
-    protected function parse(Response $response): DohoneResponse
-    {
-        $json              = $response->json();
-        $json              = is_array($json) ? $json : [];
-        $state             = strtoupper(trim((string)($json['state'] ?? '')));
-        $reference         = isset($json['acquirertrxref']) && is_scalar($json['acquirertrxref']) ? (string)$json['acquirertrxref'] : null;
-        $operatorReference = isset($json['tomembertrxref']) && is_scalar($json['tomembertrxref']) ? (string)$json['tomembertrxref'] : null;
-        $error             = $json['error_description'] ?? $json['error'] ?? null;
-
-        if ($state === '' && $response->successful() && empty($json['error']) && $reference !== null) {
-            // No state but a reference and no error: not settled yet
-            $state = DohoneResponse::STATE_PENDING;
-        }
-
-        $accepted = $response->successful() && in_array($state, [DohoneResponse::STATE_ACCEPTED, DohoneResponse::STATE_PENDING], true);
-        if (!$accepted) {
-            $message = is_scalar($error) && (string)$error !== '' ? (string)$error : $this->bodyText($response);
-            return $this->reply(false, $message, null, false, null, $state === '' ? DohoneResponse::STATE_REJECTED : $state, $reference, $operatorReference, $json);
-        }
-
-        $message = $state;
-        if (!empty($json['message']) && is_scalar($json['message'])) {
-            $message .= ' : ' . $json['message'];
-        }
-        if ($reference !== null) {
-            $message .= ' / ' . $reference;
-        }
-
-        return $this->reply(true, $message, null, false, null, $state, $reference, $operatorReference, $json);
-    }
-
-    private function bodyText(Response $response): string
-    {
-        $body = mb_convert_encoding($response->body(), 'UTF-8', 'UTF-8');
-        return $body === '' ? 'Dohone answered HTTP ' . $response->status() : $body;
     }
 
     /**

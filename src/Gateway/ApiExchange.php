@@ -4,6 +4,7 @@
 namespace Dohone\Gateway;
 
 
+use Dohone\DohoneResponse;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -88,15 +89,81 @@ class ApiExchange
      * @throws DohoneApiException
      * @throws \Illuminate\Http\Client\ConnectionException
      */
-    public function send(array $payment): Response
+    public function send(array $payment, ?int $timeout = null): Response
     {
-        $response = $this->postPayment($payment, $this->token());
+        $response = $this->postPayment($payment, $this->token(), $timeout);
         if ($response->status() === 401) {
             $this->forgetToken();
-            $response = $this->postPayment($payment, $this->token(true));
+            $response = $this->postPayment($payment, $this->token(true), $timeout);
         }
 
         return $response;
+    }
+
+    /**
+     * Send a payment object that moves money (cash_in, request_to_pay) and read its state.
+     *
+     * isSuccess() is true for ACCEPTED, PENDING and UNKNOWN. UNKNOWN: the request may have reached Dohone but its
+     * outcome was not read (timeout, connection cut, server error, unreadable answer). It is never a failure, the
+     * money may have moved. getMessage() ends with " / {acquirertrxref}" when Dohone gave a reference.
+     */
+    public function pay(array $payment, ?int $timeout = null): DohoneResponse
+    {
+        try {
+            $response = $this->send($payment, $timeout);
+        } catch (DohoneApiException $exception) {
+            return new DohoneResponse(false, $exception->getMessage());
+        } catch (ConnectionException $exception) {
+            // cURL 5, 6, 7, 35, 60: no connection was established, nothing was sent
+            return preg_match('/cURL error (5|6|7|35|60)\b/', $exception->getMessage())
+                ? new DohoneResponse(false, $exception->getMessage())
+                : self::unknown($exception->getMessage());
+        }
+
+        $json = self::decode($response);
+        $state = strtoupper(self::text($json, 'state') ?? '');
+        $reference = self::text($json, 'acquirertrxref');
+        $operatorReference = self::text($json, 'tomembertrxref');
+
+        if ($response->serverError()) {
+            return self::unknown(self::errorMessage($response), $reference, $operatorReference, $json);
+        }
+
+        if (!$response->successful() || !empty($json['error']) || $state === DohoneResponse::STATE_REJECTED) {
+            return new DohoneResponse(false, self::errorMessage($response), null, false, null, DohoneResponse::STATE_REJECTED, $reference, $operatorReference, $json);
+        }
+
+        if ($state === '' && $reference !== null) {
+            // No state but a reference and no error: not settled yet
+            $state = DohoneResponse::STATE_PENDING;
+        }
+
+        if (!in_array($state, [DohoneResponse::STATE_ACCEPTED, DohoneResponse::STATE_PENDING], true)) {
+            return self::unknown(self::errorMessage($response), $reference, $operatorReference, $json);
+        }
+
+        $message = $state;
+        if (self::text($json, 'message') !== null) {
+            $message .= ' : ' . self::text($json, 'message');
+        }
+        if ($reference !== null) {
+            $message .= ' / ' . $reference;
+        }
+
+        return new DohoneResponse(true, $message, null, false, null, $state, $reference, $operatorReference, $json);
+    }
+
+    private static function unknown(string $message, ?string $reference = null, ?string $operatorReference = null, ?array $body = null): DohoneResponse
+    {
+        $message = DohoneResponse::STATE_UNKNOWN . ' : ' . $message . ($reference === null ? '' : ' / ' . $reference);
+
+        return new DohoneResponse(true, $message, null, false, null, DohoneResponse::STATE_UNKNOWN, $reference, $operatorReference, $body);
+    }
+
+    private static function text(array $json, string $key): ?string
+    {
+        $value = isset($json[$key]) && is_scalar($json[$key]) ? trim((string)$json[$key]) : '';
+        return $value === '' ? null : $value;
     }
 
     /**
@@ -136,9 +203,9 @@ class ApiExchange
         return 'Unexpected answer of Dohone (HTTP ' . $response->status() . ')';
     }
 
-    private function postPayment(array $payment, string $token): Response
+    private function postPayment(array $payment, string $token, ?int $timeout): Response
     {
-        return $this->client($token)->post($this->baseUrl() . '/payment/send', $payment);
+        return $this->client($token)->timeout($timeout ?? $this->timeout())->post($this->baseUrl() . '/payment/send', $payment);
     }
 
     private function client(string $token)
