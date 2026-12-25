@@ -46,7 +46,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | API EXCHANGE (tutorial v1.1.12) : payout (cash_in)
+    | API EXCHANGE (tutorial v1.1.12) : payout (cash_in), web payment (bill_new)
     |--------------------------------------------------------------------------
     |
     | OAuth2 with the login and password of the Dohone account. The
@@ -59,4 +59,6 @@ return [
     'apiClientId'        => env('DOHONE_API_CLIENT_ID', 'restapp'),
     'apiClientSecret'    => env('DOHONE_API_CLIENT_SECRET', 'restapp'),
     'apiTimeout'         => env('DOHONE_API_TIMEOUT', 100),
+    // Who answers the status requests: merchantmanager (merchant account), tpemanager (POS), mobilemanager (others)
+    'apiManager'         => env('DOHONE_API_MANAGER', 'merchantmanager'),
 ];

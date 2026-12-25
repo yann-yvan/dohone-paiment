@@ -115,6 +115,27 @@ class ApiExchange
         return $response;
     }
 
+    /**
+     * The JSON object answered by Dohone, [] when it is not one. Long references keep all their digits.
+     */
+    public static function decode(Response $response): array
+    {
+        $json = json_decode($response->body(), true, 512, JSON_BIGINT_AS_STRING);
+        return is_array($json) ? $json : [];
+    }
+
+    public static function errorMessage(Response $response): string
+    {
+        $body = self::decode($response);
+        foreach (['error_description', 'error', 'message'] as $key) {
+            if (!empty($body[$key]) && is_scalar($body[$key])) {
+                return (string)$body[$key];
+            }
+        }
+
+        return 'Unexpected answer of Dohone (HTTP ' . $response->status() . ')';
+    }
+
     private function postPayment(array $payment, string $token): Response
     {
         return $this->client($token)->post($this->baseUrl() . '/payment/send', $payment);

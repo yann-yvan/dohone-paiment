@@ -98,6 +98,56 @@ $response = DohonePayIn::quotation()
     }
 ```
 
+### 2 bis. Web payment with the API Exchange (tutorial v1.1.12)
+
+The new way to pay on the Dohone page: no form to render, a link to redirect to. It needs the `DOHONE_API_*`
+variables of the [payout configuration](#configuration-1). `payWithUI()` above still works with the former API.
+
+```php
+use Dohone\Gateway\Operator;
+use Dohone\PayIn\DohonePayIn;
+
+$response = DohonePayIn::webPayment()
+        ->setAmount(10000)                 // XAF, no decimals
+        ->setCommandID($yourUniqueReference) // 30 characters at most, a UUID is encoded on 28
+        ->setDescription('Order 1234')
+        ->setNotifyPage('https://your.site/dohone/payin')
+        ->setEndPage('https://your.site/thanks')
+        ->setCancelPage('https://your.site/cart')
+        ->setClientPhone('237699442200')   // optional, pre-filled on the page
+        ->setMethod(Operator::ORANGE)      // optional, otherwise the customer chooses
+        ->create();
+
+if ($response->isSuccess()) {
+    $dohoneReference = $response->getReference(); // keep it with your order
+    return redirect($response->getPaymentUrl());
+}
+echo $response->getMessage(); // and $response->getErrors()
+```
+
+Dohone calls the notify page only when the payment succeeds. Coming back to the end page proves nothing.
+
+```php
+use Dohone\Gateway\Notification;
+
+abort_unless(Notification::verifyPayIn($request->all()), 403);
+$yourUniqueReference = Notification::payInTransactionId($request->all()); // rI, decoded back to your UUID
+$paid = (int)$request->input('rMt');                                      // compare it with your amount
+```
+
+Ask for the status at any time:
+
+```php
+$status = DohonePayIn::paymentStatus($dohoneReference);
+$status->isAccepted();                                  // paid
+$status->isPending();                                   // not paid yet, or status unknown: ask again later
+$status->getState() === DohoneResponse::STATE_REJECTED; // failed or canceled
+$status->getBody()['bill'] ?? null;                     // billRef, dueAmount, status...
+```
+
+`DOHONE_API_MANAGER` (default `merchantmanager`) is `tpemanager` for a point of sale and `mobilemanager` for any other
+type of account.
+
 ### 3. Make Payment with API REST (You need authorization to use this method)
 
 ```php

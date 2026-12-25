@@ -28,16 +28,40 @@ class Operator
     ];
 
     /**
+     * Payment methods of the former /pay API (DohonePayIn constants, 16 = Visa / Mastercard). YUP (17) is gone.
+     */
+    const LEGACY_PAYIN_METHODS = [
+        1 => self::MTN,
+        2 => self::ORANGE,
+        3 => self::EXPRESS_UNION,
+        10 => self::DOHONE,
+        16 => self::VISA,
+    ];
+
+    /**
+     * The operator ID for a pay-in: a former method (1, 2, 3, 10, 16) is translated, anything else is kept.
+     */
+    public static function forPayIn($method): ?string
+    {
+        return self::translate($method, self::LEGACY_PAYIN_METHODS);
+    }
+
+    /**
      * The "tomember" value for a payout: a former mode (1, 3, 5, 6) is translated, anything else is kept.
      */
     public static function forPayout($mode): ?string
+    {
+        return self::translate($mode, self::LEGACY_PAYOUT_MODES);
+    }
+
+    private static function translate($mode, array $legacy): ?string
     {
         if ($mode === null || $mode === '') {
             return null;
         }
 
-        if (is_numeric($mode) && array_key_exists((int)$mode, self::LEGACY_PAYOUT_MODES) && (string)(int)$mode === (string)$mode) {
-            return self::LEGACY_PAYOUT_MODES[(int)$mode];
+        if (is_numeric($mode) && array_key_exists((int)$mode, $legacy) && (string)(int)$mode === (string)$mode) {
+            return $legacy[(int)$mode];
         }
 
         $mode = trim((string)$mode);

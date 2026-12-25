@@ -36,6 +36,15 @@ class Notification
     }
 
     /**
+     * The transaction reference of the merchant in a pay-in notification (rI), decoded back to the UUID if it was encoded
+     */
+    public static function payInTransactionId(array $data): ?string
+    {
+        $reference = self::get($data, 'rI');
+        return $reference === '' ? null : Reference::decode($reference);
+    }
+
+    /**
      * The transaction reference of the merchant in a payout notification, decoded back to the UUID if it was encoded
      */
     public static function payOutTransactionId(array $data): ?string

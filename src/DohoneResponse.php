@@ -100,7 +100,7 @@ class DohoneResponse
     }
 
     /**
-     * The money reached the receiver
+     * The money reached the receiver (payout), or the customer paid (DohonePayIn::paymentStatus())
      */
     public function isAccepted(): bool
     {

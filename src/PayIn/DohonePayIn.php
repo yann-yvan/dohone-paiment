@@ -4,6 +4,8 @@
 namespace Dohone\PayIn;
 
 
+use Dohone\DohoneResponse;
+use Dohone\Gateway\Inquiry;
 use Dohone\PayIn\Command\QuotationCommand;
 use Dohone\PayIn\Command\SMSConfirmCommand;
 use Dohone\PayIn\Command\StartCommandAPI;
@@ -17,6 +19,22 @@ class  DohonePayIn
     const EXPRESS_UNION = 3;
     const DOHONE = 10;
     const YUP = 17;
+
+    /**
+     * Web payment with the API Exchange (tutorial v1.1.12): declares the invoice and gives the link of the payment page.
+     */
+    public static function webPayment(): WebPayment
+    {
+        return new WebPayment();
+    }
+
+    /**
+     * Status of a payment made with the API Exchange, by its Dohone reference (DohoneResponse::getReference()).
+     */
+    public static function paymentStatus(string $reference): DohoneResponse
+    {
+        return Inquiry::status($reference);
+    }
 
     /**
      * Launching the START command is equivalent to launching an http request to the
