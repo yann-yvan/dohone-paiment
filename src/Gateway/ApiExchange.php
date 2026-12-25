@@ -4,6 +4,7 @@
 namespace Dohone\Gateway;
 
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -47,17 +48,22 @@ class ApiExchange
             throw new DohoneApiException('Dohone API Exchange credentials are missing: set DOHONE_API_USERNAME and DOHONE_API_PASSWORD');
         }
 
-        $response = Http::asForm()
-            ->acceptJson()
-            ->timeout($this->timeout())
-            ->post($this->baseUrl() . '/oauth/token', [
-                'grant_type' => 'password',
-                'client_id' => config('dohone.apiClientId', 'restapp'),
-                'client_secret' => config('dohone.apiClientSecret', 'restapp'),
-                'scope' => 'read',
-                'username' => config('dohone.apiUsername'),
-                'password' => config('dohone.apiPassword'),
-            ]);
+        try {
+            $response = Http::asForm()
+                ->acceptJson()
+                ->timeout($this->timeout())
+                ->post($this->baseUrl() . '/oauth/token', [
+                    'grant_type' => 'password',
+                    'client_id' => config('dohone.apiClientId', 'restapp'),
+                    'client_secret' => config('dohone.apiClientSecret', 'restapp'),
+                    'scope' => 'read',
+                    'username' => config('dohone.apiUsername'),
+                    'password' => config('dohone.apiPassword'),
+                ]);
+        } catch (ConnectionException $exception) {
+            // Nothing was sent to /payment/send yet: a plain failure, never an unknown payment state
+            throw new DohoneApiException('Dohone authentication unreachable: ' . $exception->getMessage(), 0, $exception);
+        }
 
         $token = $response->json('access_token');
         if (!$response->successful() || !is_string($token) || $token === '') {

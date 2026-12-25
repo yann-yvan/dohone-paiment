@@ -189,6 +189,20 @@ class PayoutTest extends TestCase
         $this->assertNull($response->getReference());
     }
 
+    public function test_a_timeout_of_the_authentication_is_a_failure_because_no_payout_was_sent()
+    {
+        Http::fake([
+            'dohone.test/api-exchange/sandbox/oauth/token' => function () {
+                throw new ConnectionException('cURL error 28: Operation timed out after 100001 milliseconds');
+            },
+        ]);
+
+        $response = $this->payout()->post();
+
+        $this->assertFalse($response->isSuccess());
+        $this->assertFalse($response->isPending());
+    }
+
     public function test_a_connection_failure_is_a_failure()
     {
         Http::fake([
